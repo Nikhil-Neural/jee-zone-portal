@@ -1,0 +1,61 @@
+name: Minimal Keep Alive
+
+on:
+  schedule:
+    # Roz 3 baar: 6:00 AM, 2:00 PM, 10:00 PM IST (har 8 ghante)
+    - cron: '30 0,8,16 * * *'
+  workflow_dispatch:
+
+jobs:
+  keep-alive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Playwright Chromium
+        run: |
+          pip install playwright
+          playwright install chromium
+
+      - name: Ping Supabase and Streamlit
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+        run: |
+          python - << 'EOF'
+          import os, urllib.request
+          from playwright.sync_api import sync_playwright
+
+          # 1. Supabase ko 1 light query bhejo (7-day pause rokne ke liye)
+          req = urllib.request.Request(
+              f"{os.environ['SUPABASE_URL'].rstrip('/')}/rest/v1/students?select=id&limit=1",
+              headers={
+                  "apikey": os.environ["SUPABASE_KEY"],
+                  "Authorization": f"Bearer {os.environ['SUPABASE_KEY']}",
+              },
+          )
+          with urllib.request.urlopen(req, timeout=20) as r:
+              print("Supabase ping status:", r.status)
+
+          # 2. Streamlit Cloud ko real headless browser se open karo
+          with sync_playwright() as p:
+              browser = p.chromium.launch(headless=True)
+              page = browser.new_page()
+              page.goto(os.environ["APP_URL"], wait_until="networkidle", timeout=60000)
+              page.wait_for_timeout(8000)
+
+              # Agar kisi wajah se sleep screen aaye toh wake button click karo
+              wake_btn = page.get_by_role("button", name="Yes, get this app back up!")
+              if wake_btn.count() > 0:
+                  wake_btn.first.click()
+                  page.wait_for_timeout(20000)
+                  print("Streamlit app woken up!")
+              else:
+                  print("Streamlit app already awake!")
+
+              browser.close()
+          EOF
