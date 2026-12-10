@@ -1,3 +1,5 @@
+import io
+import json
 import html
 from datetime import date, datetime
 import pandas as pd
@@ -476,6 +478,44 @@ default_m_idx = academic_months.index(curr_month) if curr_month in academic_mont
 st.sidebar.title("🏫 School Portal")
 st.sidebar.caption(f"Staff: **{st.session_state.get('logged_in_user', 'admin')}**")
 logout_button()
+st.sidebar.divider()
+st.sidebar.markdown("#### 🛡️ Data Backup")
+if st.sidebar.button("📦 Backup File Taiyaar Karein", use_container_width=True):
+    try:
+        students_raw = db.client.table("students").select("*").order("id").execute().data
+        fees_raw = db.client.table("fee_payments").select("*").order("id").execute().data
+        tests_raw = db.client.table("test_results").select("*").order("id").execute().data
+
+        def _to_clean_df(rows):
+            if not rows:
+                return pd.DataFrame([{"Info": "No records yet"}])
+            df = pd.DataFrame(rows)
+            for col in df.columns:
+                df[col] = df[col].apply(
+                    lambda x: json.dumps(x) if isinstance(x, (dict, list)) else x
+                )
+            return df
+
+        buf = io.BytesIO()
+        with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+            _to_clean_df(students_raw).to_excel(writer, sheet_name="Students", index=False)
+            _to_clean_df(fees_raw).to_excel(writer, sheet_name="Fee_Payments", index=False)
+            _to_clean_df(tests_raw).to_excel(writer, sheet_name="Test_Results", index=False)
+
+        st.session_state["backup_xlsx"] = buf.getvalue()
+        st.session_state["backup_name"] = f"JEE_ZONE_Backup_{date.today().isoformat()}.xlsx"
+    except Exception as e:
+        st.sidebar.error(f"Backup error: {e}")
+
+if "backup_xlsx" in st.session_state:
+    st.sidebar.download_button(
+        label="📥 Download Excel Backup",
+        data=st.session_state["backup_xlsx"],
+        file_name=st.session_state["backup_name"],
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        type="primary",
+        use_container_width=True,
+    )
 
 h1, h2 = st.columns([3, 1])
 h1.markdown("### 🏫 JEE ZONE / School Portal")
